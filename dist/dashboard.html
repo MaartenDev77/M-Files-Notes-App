@@ -1,0 +1,182 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Laravel Integration Dashboard - TEST MODE</title>
+    <link rel="stylesheet" href="style.css">
+</head>
+<body>
+    <div id="dashboard-container">
+        <div id="test-mode-info">
+            <h2>🧪 TEST MODE - URL Preview</h2>
+            <p>De applicatie is in test modus. Hieronder zie je de URL die naar Laravel gestuurd zou worden:</p>
+            
+            <div id="url-display">
+                <h3>Gegenereerde URL:</h3>
+                <div id="full-url" class="url-box">Wachten op object selectie...</div>
+                
+                <h3>URL Parameters:</h3>
+                <div id="url-params" class="params-box">
+                    <p><em>Selecteer een object in M-Files om de parameters te zien</em></p>
+                </div>
+            </div>
+            
+            <div id="instructions">
+                <h3>📋 Instructies:</h3>
+                <ol>
+                    <li>Selecteer een object in M-Files</li>
+                    <li>Bekijk de gegenereerde URL en parameters</li>
+                    <li>Kopieer de URL om te testen in je browser</li>
+                    <li>Als alles correct is, schakel test mode uit in dashboard.html</li>
+                </ol>
+            </div>
+            
+            <button id="copy-url-btn" class="copy-btn" disabled>📋 Kopieer URL</button>
+        </div>
+    </div>
+
+    <script>
+        const SESSION_KEY = 'LaravelIntegrationUrl';
+        let currentUrl = '';
+
+        window.addEventListener('load', () => {
+            console.log('Dashboard loaded in TEST MODE');
+            initialiseListeners();
+            hydrateFromSessionStorage(true);
+            startSessionStoragePolling();
+            hydrateFromWindowName();
+        });
+
+        function initialiseListeners() {
+            window.addEventListener('message', (event) => {
+                if (!event.data)
+                    return;
+
+                if (event.data.type === 'LARAVEL_URL' && typeof event.data.url === 'string') {
+                    console.log('Dashboard: Got URL from postMessage:', event.data.url);
+                    updateDashboardUrl(event.data.url);
+                } else if (typeof event.data === 'string' && event.data.startsWith('http')) {
+                    // Backwards compatibility: raw URL as string payload
+                    console.log('Dashboard: Got legacy string message:', event.data);
+                    updateDashboardUrl(event.data);
+                }
+            });
+        }
+
+        function hydrateFromSessionStorage(isInitial = false) {
+            const storedUrl = readUrlFromSessionStorage();
+            if (!storedUrl)
+                return;
+
+            if (storedUrl !== currentUrl) {
+                console.log(`Dashboard: ${isInitial ? 'Initialised' : 'Detected change'} from sessionStorage:`, storedUrl);
+                updateDashboardUrl(storedUrl);
+            } else if (isInitial) {
+                console.log('Dashboard: SessionStorage already up-to-date');
+            }
+        }
+
+        function startSessionStoragePolling() {
+            setInterval(() => {
+                hydrateFromSessionStorage(false);
+            }, 750);
+        }
+
+        function hydrateFromWindowName() {
+            if (window.name && typeof window.name === 'string' && window.name.startsWith('http')) {
+                console.log('Dashboard: Got URL from window.name:', window.name);
+                updateDashboardUrl(window.name);
+            }
+        }
+
+        function readUrlFromSessionStorage() {
+            try {
+                return sessionStorage.getItem(SESSION_KEY) || '';
+            } catch (e) {
+                console.error('Dashboard: Could not read from sessionStorage:', e);
+                return '';
+            }
+        }
+
+        function updateDashboardUrl(url) {
+            if (!url || typeof url !== 'string')
+                return;
+
+            if (url === currentUrl)
+                return;
+
+            currentUrl = url;
+            displayUrl(currentUrl);
+        }
+
+        function displayUrl(url) {
+            const fullUrlDiv = document.getElementById('full-url');
+            const paramsDiv = document.getElementById('url-params');
+            const copyBtn = document.getElementById('copy-url-btn');
+            
+            // Display full URL
+            fullUrlDiv.innerHTML = `<code>${escapeHtml(url)}</code>`;
+            fullUrlDiv.classList.add('has-url');
+            
+            // Parse and display parameters
+            try {
+                const urlObj = new URL(url);
+                const params = Array.from(urlObj.searchParams.entries());
+                
+                if (params.length > 0) {
+                    let paramsHtml = '<table class="params-table">';
+                    paramsHtml += '<tr><th>Parameter</th><th>Waarde</th></tr>';
+                    
+                    params.forEach(([key, value]) => {
+                        paramsHtml += `<tr><td><strong>${escapeHtml(key)}</strong></td><td>${escapeHtml(value)}</td></tr>`;
+                    });
+                    
+                    paramsHtml += '</table>';
+                    paramsDiv.innerHTML = paramsHtml;
+                } else {
+                    paramsDiv.innerHTML = '<p><em>Geen parameters gevonden</em></p>';
+                }
+            } catch (error) {
+                paramsDiv.innerHTML = `<p class="error">Fout bij parsen van URL: ${error.message}</p>`;
+            }
+            
+            // Enable copy button
+            copyBtn.disabled = false;
+            copyBtn.onclick = function() {
+                copyToClipboard(url);
+            };
+        }
+
+        function copyToClipboard(text) {
+            // Create temporary textarea
+            const textarea = document.createElement('textarea');
+            textarea.value = text;
+            textarea.style.position = 'fixed';
+            textarea.style.opacity = '0';
+            document.body.appendChild(textarea);
+            textarea.select();
+            
+            try {
+                document.execCommand('copy');
+                const btn = document.getElementById('copy-url-btn');
+                const originalText = btn.textContent;
+                btn.textContent = '✅ Gekopieerd!';
+                setTimeout(() => {
+                    btn.textContent = originalText;
+                }, 2000);
+            } catch (err) {
+                alert('Kon URL niet kopiëren: ' + err);
+            }
+            
+            document.body.removeChild(textarea);
+        }
+
+        function escapeHtml(text) {
+            const div = document.createElement('div');
+            div.textContent = text;
+            return div.innerHTML;
+        }
+    </script>
+</body>
+</html>
